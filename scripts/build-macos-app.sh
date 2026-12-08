@@ -26,16 +26,82 @@ fi
 echo "==> 2. Generating macOS AppIcon.icns..."
 rm -rf "$ICONSET_DIR"
 mkdir -p "$ICONSET_DIR"
-sips -z 16 16     "$SRC_ICON" --out "$ICONSET_DIR/icon_16x16.png" >/dev/null
-sips -z 32 32     "$SRC_ICON" --out "$ICONSET_DIR/icon_16x16@2x.png" >/dev/null
-sips -z 32 32     "$SRC_ICON" --out "$ICONSET_DIR/icon_32x32.png" >/dev/null
-sips -z 64 64     "$SRC_ICON" --out "$ICONSET_DIR/icon_32x32@2x.png" >/dev/null
-sips -z 128 128   "$SRC_ICON" --out "$ICONSET_DIR/icon_128x128.png" >/dev/null
-sips -z 256 256   "$SRC_ICON" --out "$ICONSET_DIR/icon_128x128@2x.png" >/dev/null
-sips -z 256 256   "$SRC_ICON" --out "$ICONSET_DIR/icon_256x256.png" >/dev/null
-sips -z 512 512   "$SRC_ICON" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
-sips -z 512 512   "$SRC_ICON" --out "$ICONSET_DIR/icon_512x512.png" >/dev/null
-cp "$SRC_ICON"    "$ICONSET_DIR/icon_512x512@2x.png"
+BASE_ICON="$ICONSET_DIR/icon_512x512@2x.png"
+
+swift - "$SRC_ICON" "$BASE_ICON" <<'SWIFT'
+import AppKit
+import Foundation
+
+let args = CommandLine.arguments
+let srcURL = URL(fileURLWithPath: args[1])
+let dstURL = URL(fileURLWithPath: args[2])
+
+guard let srcImage = NSImage(contentsOf: srcURL) else {
+    fputs("Failed to load source icon\n", stderr)
+    exit(1)
+}
+
+let canvasSize = 1024
+guard let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: canvasSize,
+    pixelsHigh: canvasSize,
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+) else {
+    fputs("Failed to create bitmap\n", stderr)
+    exit(1)
+}
+
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+
+NSColor.clear.setFill()
+NSRect(x: 0, y: 0, width: canvasSize, height: canvasSize).fill()
+
+// Apple macOS icon grid: 824x824 squircle centered in 1024x1024 canvas
+let iconRect = NSRect(x: 100, y: 100, width: 824, height: 824)
+let squircle = NSBezierPath(roundedRect: iconRect, xRadius: 185, yRadius: 185)
+
+NSGraphicsContext.saveGraphicsState()
+let shadow = NSShadow()
+shadow.shadowOffset = NSSize(width: 0, height: -10)
+shadow.shadowBlurRadius = 20
+shadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
+shadow.set()
+NSColor.white.setFill()
+squircle.fill()
+NSGraphicsContext.restoreGraphicsState()
+
+NSGraphicsContext.saveGraphicsState()
+squircle.addClip()
+let insetRect = iconRect.insetBy(dx: 72, dy: 72)
+srcImage.draw(in: insetRect, from: .zero, operation: .sourceOver, fraction: 1.0)
+NSGraphicsContext.restoreGraphicsState()
+
+NSGraphicsContext.restoreGraphicsState()
+
+guard let pngData = rep.representation(using: .png, properties: [:]) else {
+    fputs("Failed to encode PNG\n", stderr)
+    exit(1)
+}
+try pngData.write(to: dstURL)
+SWIFT
+
+sips -z 16 16     "$BASE_ICON" --out "$ICONSET_DIR/icon_16x16.png" >/dev/null
+sips -z 32 32     "$BASE_ICON" --out "$ICONSET_DIR/icon_16x16@2x.png" >/dev/null
+sips -z 32 32     "$BASE_ICON" --out "$ICONSET_DIR/icon_32x32.png" >/dev/null
+sips -z 64 64     "$BASE_ICON" --out "$ICONSET_DIR/icon_32x32@2x.png" >/dev/null
+sips -z 128 128   "$BASE_ICON" --out "$ICONSET_DIR/icon_128x128.png" >/dev/null
+sips -z 256 256   "$BASE_ICON" --out "$ICONSET_DIR/icon_128x128@2x.png" >/dev/null
+sips -z 256 256   "$BASE_ICON" --out "$ICONSET_DIR/icon_256x256.png" >/dev/null
+sips -z 512 512   "$BASE_ICON" --out "$ICONSET_DIR/icon_256x256@2x.png" >/dev/null
+sips -z 512 512   "$BASE_ICON" --out "$ICONSET_DIR/icon_512x512.png" >/dev/null
 
 echo "==> 3. Assembling $APP_BUNDLE..."
 rm -rf "$APP_BUNDLE"
